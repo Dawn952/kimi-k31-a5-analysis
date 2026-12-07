@@ -36,6 +36,10 @@ G和O的checkpoint逻辑矩阵分别为 `[12288,7168]`、`[7168,12288]`，均BF1
 
 共享专家源码学习基线为 [PR21624](https://github.com/vllm-project/vllm-ascend/pull/21624) 的 `976ea36e9`，与profiling部署版本分别标注；源码可用能力不等于该capture已测效果。显存计算器使用其页面所列物理池、cache布局与运行时校准证据，权重估算不等于峰值HBM。
 
+## localTP 的 KV 传输与抢占卸载
+
+按 [vLLM Ascend PR #24907](https://github.com/vllm-project/vllm-ascend/pull/24907) 的实现，Kimi K3.1 的七项 localTP 全开时，Decode 可只配置 `MooncakeConnectorV2`（`kv_consumer`）接收 P/D KV，仍需启用 `scheduler_config.recompute_scheduler_enable`。若要在 Decode 侧恢复被抢占的请求，可通过 `MultiConnector` 加入 `PreemptOffloadConnector`。抢占时如果 KV 未成功卸载，Decode 会中止该请求，避免回 Prefill 重算造成 KV 精度变化。
+
 ## 构建和校验
 
 网页为无运行依赖的单文件 `docs/index.html`，可离线打开。

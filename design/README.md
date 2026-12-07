@@ -94,6 +94,8 @@ G/O 权重一样大不表示分片控制必须绑定。G 是 column projection `
 
 将这六个 size 改为1即为全关配置。保留部署已有的 EP、graph、KV transfer、量化等配置，不以该片段覆盖整个 `additional_config`。
 
+按 [vLLM Ascend PR #24907](https://github.com/vllm-project/vllm-ascend/pull/24907) 的实现，Kimi K3.1 的七项 localTP 全开时，Decode 可只配置 `MooncakeConnectorV2`（`kv_consumer`）接收 P/D KV，仍需启用 `scheduler_config.recompute_scheduler_enable`。若要在 Decode 侧恢复被抢占的请求，可通过 `MultiConnector` 加入 `PreemptOffloadConnector`。抢占时如果 KV 未成功卸载，Decode 会中止该请求，避免回 Prefill 重算造成 KV 精度变化。
+
 ## 数据布局与通信契约
 
 令 `H=7168`，`N=96`，`D=128`，`P=N×D=12288`；`S` 是对应模块 localTP size，`C` 为本步**所有相关 rank 已对齐的 graph token 容量**，`T_r≤C` 为 owner 实际 token 数。owner 是原 DP 请求所在 rank，state/KV 仍归它。`[S,C,…]` 始终按 PG rank 顺序排列，不能把 DP 全局 rank 当组内 rank。
