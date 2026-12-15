@@ -58,11 +58,11 @@ def render(family, graph):
         for i, line in enumerate(node["lines"]):
             text(node["x"] + 14, node["y"] + 33 + 19 * i, line)
         text(node["x"] + 14, node["y"] + 82, node["status"], 10, "#8ba8b9")
-    text(36, h - 30, "A5 localTP · 3634a7eae948 · 首例相对时间 / 依赖布局非时间比例", 12)
+    text(36, h - 30, "A5 localTP · EP64 / 8ecb640d · 彩框表示可并行窗口，图中距离不代表时间", 12)
     image.save(ROOT / f"docs/images/a5-{family}-localtp.png")
 
 
 if __name__ == "__main__":
-    for family, graph in json.loads((ROOT / "data/localtp-profile-graphs.json").read_text(encoding="utf-8")).items():
+    for family, graph in json.loads((ROOT / "data/localtp-design-graphs.json").read_text(encoding="utf-8")).items():
         render(family, graph)
     print("Rendered six PNGs from the exported dependency geometry")

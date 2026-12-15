@@ -173,7 +173,7 @@
     }
     function proof(family){
       const d=data.domains[family];
-      return `<div class="lp-profile-proof"><b>A5 localTP 实测 · 2026-11-13 · ${names[family]} · ${d.sample_count} 个匹配样本</b><p>部署 ${data.ascend_revision.slice(0,12)} / vLLM ${data.vllm_revision.slice(0,12)}；DP32 / TP1 / localTP8，C128，128k→1k，DSpark3 / 固定2.7。单 rank、warmup capture 的10次worker step。图的形状固定为该 capture，不随上方历史估算参数改变；依赖布局不按时间比例。</p><div class="table-scroll"><table class="data-table"><thead><tr><th>同一样本的设备窗口</th><th>交集中位 μs</th><th>min / max μs</th></tr></thead><tbody>${Object.entries(d.overlap_stats).map(([key,s])=>`<tr><td>${pairNames[key]}</td><td>${fmt(s.median_us)}</td><td>${fmt(s.min_us)} / ${fmt(s.max_us)}</td></tr>`).join('')}</tbody></table></div><p>彩框只标已观察到的正交集；实线为数据依赖，虚线箭头为同流/发起顺序。点击节点可核对首例 CSV 行号、实际 kernel 和 stream。交集不是端到端收益；与上方最新 PR 源码学习基线分别标注。</p></div>`;
+      return `<div class="lp-profile-proof"><b>A5 localTP 实测 · 2026-11-13 · ${names[family]} · ${d.sample_count} 个匹配样本</b><p>部署 ${data.ascend_revision.slice(0,12)} / vLLM ${data.vllm_revision.slice(0,12)}；DP32 / TP1 / localTP8，C128，128k→1k，DSpark3 / 固定2.7。单 rank、warmup capture 的10次worker step。图的形状固定为该 capture，不随七项切分估算参数改变；依赖布局不按时间比例。</p><div class="table-scroll"><table class="data-table"><thead><tr><th>同一样本的设备窗口</th><th>交集中位 μs</th><th>min / max μs</th></tr></thead><tbody>${Object.entries(d.overlap_stats).map(([key,s])=>`<tr><td>${pairNames[key]}</td><td>${fmt(s.median_us)}</td><td>${fmt(s.min_us)} / ${fmt(s.max_us)}</td></tr>`).join('')}</tbody></table></div><p>彩框只标已观察到的正交集；实线为数据依赖，虚线箭头为同流/发起顺序。点击节点可核对首例 CSV 行号、实际 kernel 和 stream。交集不是端到端收益；此处只代表 EP32 部署版本。</p></div>`;
     }
     return {data,names,source,graph,proof};
   }

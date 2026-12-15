@@ -1,0 +1,3969 @@
+{
+  "kda": {
+    "family": "kda",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "Owner hidden",
+        "col": 1,
+        "row": 0,
+        "lines": [
+          "[32,7168] · BF16",
+          "本卡 8 个请求 × 4 行"
+        ],
+        "status": "kimi_kda.py · L533",
+        "description": "C 取本地行数与跨 DP 最大行数的较大值。七项全开走 _forward_local_tp，F 使用未汇集的输入。",
+        "source": "ops/kimi_kda.py#L533",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "f",
+        "title": "Fₐ → Fᵦ",
+        "col": 0,
+        "row": 1,
+        "lines": [
+          "32 × 7168 → 128 → 12288",
+          "主流顺序执行两次 BF16 GEMM"
+        ],
+        "status": "kimi_kda.py · L550",
+        "description": "Fₐ 和 Fᵦ 均不做 localTP。只有 QKV 与 G 两项都关闭，混合投影才会初始化 _KDAFusedBFGLinear，加载时合成完整 F。",
+        "source": "ops/kimi_kda.py#L550",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "ag",
+        "title": "Hidden · AllGather",
+        "col": 2,
+        "row": 1,
+        "lines": [
+          "[32,7168] → [256,7168]",
+          "QKV、β 和 G 共用输入"
+        ],
+        "status": "kimi_kda.py · L544",
+        "description": "运行态异步收集。同组的 G 复用 q_hidden，若 G 单独切分或组不同，需要独立收集。内存 profiling 分支同步收集。",
+        "source": "ops/kimi_kda.py#L544",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "quant",
+        "title": "Dynamic MX Quant",
+        "col": 1,
+        "row": 2,
+        "lines": [
+          "[256,7168] → FP8 + scale",
+          "主流等 Fᵦ 和 AG 完成"
+        ],
+        "status": "kimi_kda.py · L551",
+        "description": "主流先完成 F，再等待 gather_work。量化、QKV 矩阵乘、β 投影在同一主流依次提交。",
+        "source": "ops/kimi_kda.py#L551",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "q",
+        "title": "QKV · MXFP8 GEMM",
+        "col": 0,
+        "row": 2,
+        "lines": [
+          "[256,7168] → [256,4608]",
+          "Q、K、V 各 12 × 128"
+        ],
+        "status": "kimi_kda.py · L555",
+        "description": "按完整头切分，每张卡为所有 owner 生成 12 个 Q 头、12 个 K 头和 12 个 V 头。",
+        "source": "ops/kimi_kda.py#L555",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "beta",
+        "title": "β · BF16 GEMM",
+        "col": 0,
+        "row": 3,
+        "lines": [
+          "[256,7168] → [256,12]",
+          "每个头一个标量"
+        ],
+        "status": "kimi_kda.py · L556",
+        "description": "β 直接读汇集的 BF16 hidden。它在 QKV 之后提交，与 Dynamic MX Quant 之间没有并行窗口。",
+        "source": "ops/kimi_kda.py#L556",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "pack",
+        "title": "打包 QKV + β",
+        "col": 1,
+        "row": 3,
+        "lines": [
+          "[256,4620] · BF16",
+          "fast_concat_qkv_beta / cat"
+        ],
+        "status": "kimi_kda.py · L87",
+        "description": "A5 具备融合能力。β 宽度至少 12、总宽不超过 7680 且算子已注册时用 fast_concat_qkv_beta。否则 torch.cat。",
+        "source": "ops/kimi_kda.py#L87",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "g",
+        "title": "G · BF16 GEMM",
+        "col": 0,
+        "row": 4,
+        "lines": [
+          "[256,7168] → [256,1536]",
+          "分片独立于 O"
+        ],
+        "status": "kimi_kda.py · L602",
+        "description": "主流在打包后记录事件，再发起 G。辅助流只等待打包事件，可以在 G 计算时归还 QKV/β。",
+        "source": "ops/kimi_kda.py#L602",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 690,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "ret",
+        "title": "QKV + β · A2A",
+        "col": 2,
+        "row": 4,
+        "lines": [
+          "[8,32,4620] · 按来源排列",
+          "辅助流等待打包事件"
+        ],
+        "status": "kimi_kda.py · L591",
+        "description": "非 AIV/AIV_ONLY 模式使用持久辅助流。主流 wait_stream 后恢复 owner 头序。A5 的 AIV 模式走主流回传。",
+        "source": "ops/kimi_kda.py#L591",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 690,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "restore",
+        "title": "恢复 owner 头序",
+        "col": 1,
+        "row": 5,
+        "lines": [
+          "QKV [32,36864] · β [1,32,96]",
+          "拆分、换轴、合并 8 份"
+        ],
+        "status": "kda_input_projection_tp.py · L37",
+        "description": "上游此版本把 packed Conv 资格限制在 A3。A5 从接收张量还原 QKV 与 β，随后运行常规短卷积。",
+        "source": "models/glm5next/kda_input_projection_tp.py#L37",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 840,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "conv",
+        "title": "Causal Conv1D",
+        "col": 1,
+        "row": 6,
+        "lines": [
+          "32 行 × 3 × 96 × 128",
+          "读写本地 conv_state"
+        ],
+        "status": "kimi_kda.py · L1114",
+        "description": "按有效 token 更新短卷积状态。RecoverSSM 路径保留原始 β；普通 recurrent 路径使用预处理后的 β。",
+        "source": "ops/kimi_kda.py#L1114",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 990,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "state",
+        "title": "请求状态",
+        "col": 0,
+        "row": 6,
+        "lines": [
+          "每槽 [96,128,128] · FP32",
+          "recurrent state 与验证记录"
+        ],
+        "status": "kimi_kda.py · L1140",
+        "description": "每层每槽的状态矩阵为 6 MiB。Verify 读取旧状态并生成验证记录，Commit 根据已接受长度更新状态。",
+        "source": "ops/kimi_kda.py#L1140",
+        "kind": "cache",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 990,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "core",
+        "title": "RecoverSSM · Verify",
+        "col": 0,
+        "row": 7,
+        "lines": [
+          "Q/K/V + F + β + 旧状态",
+          "TileLang 或 Triton 后端"
+        ],
+        "status": "kimi_kda.py · L1133",
+        "description": "投机验证依赖 Q/K/V、F、β 和旧状态。G 只参与输出门控。后端由安装和运行条件决定。",
+        "source": "ops/kimi_kda.py#L1133",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 1140,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "gr",
+        "title": "G · A2A",
+        "col": 2,
+        "row": 7,
+        "lines": [
+          "[8,32,12,128] · BF16",
+          "卷积完成后辅助流发起"
+        ],
+        "status": "kimi_kda.py · L627",
+        "description": "辅助流先等主流完成卷积，再归还 G。主流在应用门控前等待返回。空闲 owner 也必须参与该 collective。",
+        "source": "ops/kimi_kda.py#L627",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 1140,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "norm",
+        "title": "门控归一化与重排",
+        "col": 1,
+        "row": 8,
+        "lines": [
+          "[8,32,1536] · O 发送布局",
+          "fused_transpose_gated_rmsnorm"
+        ],
+        "status": "kimi_kda.py · L650",
+        "description": "A5、BF16、头维 128、每片至多 12 头，G/O 分片匹配且算子可用时，融合核直接写 O 的发送布局和零填充。回退路径先 restore_gate，再做门控归一化与 O 重排。",
+        "source": "ops/kimi_kda.py#L650",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 1290,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "oa",
+        "title": "O · 头分发 A2A",
+        "col": 2,
+        "row": 9,
+        "lines": [
+          "[8,32,1536] → [256,1536]",
+          "按目标分片排好发送顺序"
+        ],
+        "status": "linear_op.py · L437",
+        "description": "每个 owner 发出 8 份头分片。每个 O rank 接到 256 行、每行 12 个头。融合门控可直接生成 send_buf，通信仍需执行。",
+        "source": "ops/linear_op.py#L437",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 1440,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "o",
+        "title": "O · 局部矩阵乘",
+        "col": 0,
+        "row": 9,
+        "lines": [
+          "[256,1536] → [256,7168]",
+          "每张卡输出部分和"
+        ],
+        "status": "linear_op.py · L453",
+        "description": "按输入维切分 O。每张卡只乘本地的 1536 列，输出覆盖全部 hidden 通道。",
+        "source": "ops/linear_op.py#L453",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 1440,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "rs",
+        "title": "O · ReduceScatter",
+        "col": 2,
+        "row": 10,
+        "lines": [
+          "[256,7168] → [32,7168]",
+          "按 token 求和并返回 owner"
+        ],
+        "status": "linear_op.py · L462",
+        "description": "同一批的 O 分发、投影、归约存在串行依赖。这里的组沿 DP 轴建立，全局 TP=1。",
+        "source": "ops/linear_op.py#L462",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 1590,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "out",
+        "title": "返回请求侧",
+        "col": 1,
+        "row": 10,
+        "lines": [
+          "[32,7168] · BF16",
+          "保留有效行，接入残差链"
+        ],
+        "status": "linear_op.py · L462",
+        "description": "每个 rank 只保留自己负责的 token。",
+        "source": "ops/linear_op.py#L462",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 1590,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "src": "in",
+        "dst": "ag",
+        "label": "Owner hidden → Hidden · AllGather",
+        "order": false,
+        "shape": "[32,7168] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 272
+          },
+          {
+            "x": 636,
+            "y": 272
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e1",
+        "src": "ag",
+        "dst": "quant",
+        "label": "Hidden · AllGather → Dynamic MX Quant",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 286
+          },
+          {
+            "x": 618,
+            "y": 286
+          },
+          {
+            "x": 618,
+            "y": 443
+          },
+          {
+            "x": 578,
+            "y": 443
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e2",
+        "src": "quant",
+        "dst": "q",
+        "label": "Dynamic MX Quant → QKV · MXFP8 GEMM",
+        "order": false,
+        "shape": "FP8 [256,7168] + MX scales",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 436
+          },
+          {
+            "x": 278,
+            "y": 436
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e3",
+        "src": "q",
+        "dst": "pack",
+        "label": "QKV · MXFP8 GEMM → 打包 QKV + β",
+        "order": false,
+        "shape": "BF16 [256,4608]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 450
+          },
+          {
+            "x": 318,
+            "y": 450
+          },
+          {
+            "x": 318,
+            "y": 579
+          },
+          {
+            "x": 336,
+            "y": 579
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e4",
+        "src": "pack",
+        "dst": "ret",
+        "label": "打包 QKV + β → QKV + β · A2A",
+        "order": false,
+        "shape": "[256,4620] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 593
+          },
+          {
+            "x": 596,
+            "y": 593
+          },
+          {
+            "x": 596,
+            "y": 736
+          },
+          {
+            "x": 636,
+            "y": 736
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e5",
+        "src": "ret",
+        "dst": "restore",
+        "label": "QKV + β · A2A → 恢复 owner 头序",
+        "order": false,
+        "shape": "[8,32,4620] · 按来源排列",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 750
+          },
+          {
+            "x": 618,
+            "y": 750
+          },
+          {
+            "x": 618,
+            "y": 893
+          },
+          {
+            "x": 578,
+            "y": 893
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e6",
+        "src": "restore",
+        "dst": "conv",
+        "label": "恢复 owner 头序 → Causal Conv1D",
+        "order": false,
+        "shape": "QKV [32,36864]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 457,
+            "y": 946
+          },
+          {
+            "x": 457,
+            "y": 990
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e7",
+        "src": "conv",
+        "dst": "core",
+        "label": "Causal Conv1D → RecoverSSM · Verify",
+        "order": false,
+        "shape": "32 行 × 3 × 96 × 128",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 1043
+          },
+          {
+            "x": 318,
+            "y": 1043
+          },
+          {
+            "x": 318,
+            "y": 1179
+          },
+          {
+            "x": 278,
+            "y": 1179
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e8",
+        "src": "core",
+        "dst": "norm",
+        "label": "RecoverSSM · Verify → 门控归一化与重排",
+        "order": false,
+        "shape": "[1,32,96,128]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 1193
+          },
+          {
+            "x": 296,
+            "y": 1193
+          },
+          {
+            "x": 296,
+            "y": 1343
+          },
+          {
+            "x": 336,
+            "y": 1343
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e9",
+        "src": "restore",
+        "dst": "core",
+        "label": "β 直接交给 Verify，绕过卷积",
+        "order": false,
+        "shape": "β [1,32,96]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 886
+          },
+          {
+            "x": 318,
+            "y": 886
+          },
+          {
+            "x": 318,
+            "y": 1043
+          },
+          {
+            "x": 300,
+            "y": 1043
+          },
+          {
+            "x": 300,
+            "y": 1207
+          },
+          {
+            "x": 278,
+            "y": 1207
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e10",
+        "src": "in",
+        "dst": "f",
+        "label": "Owner hidden → Fₐ → Fᵦ",
+        "order": false,
+        "shape": "[32,7168] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 143
+          },
+          {
+            "x": 318,
+            "y": 143
+          },
+          {
+            "x": 318,
+            "y": 286
+          },
+          {
+            "x": 278,
+            "y": 286
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e11",
+        "src": "f",
+        "dst": "core",
+        "label": "Fₐ → Fᵦ → RecoverSSM · Verify",
+        "order": false,
+        "shape": "F [1,32,96,128]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 346
+          },
+          {
+            "x": 157,
+            "y": 364
+          },
+          {
+            "x": 14,
+            "y": 364
+          },
+          {
+            "x": 14,
+            "y": 1122
+          },
+          {
+            "x": 150,
+            "y": 1122
+          },
+          {
+            "x": 150,
+            "y": 1140
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e12",
+        "src": "ag",
+        "dst": "beta",
+        "label": "Hidden · AllGather → β · BF16 GEMM",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 300
+          },
+          {
+            "x": 296,
+            "y": 300
+          },
+          {
+            "x": 296,
+            "y": 586
+          },
+          {
+            "x": 278,
+            "y": 586
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e13",
+        "src": "beta",
+        "dst": "pack",
+        "label": "β · BF16 GEMM → 打包 QKV + β",
+        "order": false,
+        "shape": "BF16 [256,12]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 600
+          },
+          {
+            "x": 318,
+            "y": 600
+          },
+          {
+            "x": 318,
+            "y": 593
+          },
+          {
+            "x": 336,
+            "y": 593
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e14",
+        "src": "ag",
+        "dst": "g",
+        "label": "Hidden · AllGather → G · BF16 GEMM",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 314
+          },
+          {
+            "x": 300,
+            "y": 314
+          },
+          {
+            "x": 300,
+            "y": 722
+          },
+          {
+            "x": 278,
+            "y": 722
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e15",
+        "src": "g",
+        "dst": "gr",
+        "label": "G · BF16 GEMM → G · A2A",
+        "order": false,
+        "shape": "BF16 [256,1536]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 736
+          },
+          {
+            "x": 600,
+            "y": 736
+          },
+          {
+            "x": 600,
+            "y": 1179
+          },
+          {
+            "x": 636,
+            "y": 1179
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e16",
+        "src": "gr",
+        "dst": "norm",
+        "label": "G · A2A → 门控归一化与重排",
+        "order": false,
+        "shape": "BF16 [8,32,12,128]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 1193
+          },
+          {
+            "x": 618,
+            "y": 1193
+          },
+          {
+            "x": 618,
+            "y": 1336
+          },
+          {
+            "x": 578,
+            "y": 1336
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e17",
+        "src": "state",
+        "dst": "core",
+        "label": "读取请求的 recurrent state",
+        "order": false,
+        "shape": "每槽 [96,128,128] · FP32",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 1096
+          },
+          {
+            "x": 157,
+            "y": 1114
+          },
+          {
+            "x": 164,
+            "y": 1114
+          },
+          {
+            "x": 164,
+            "y": 1140
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e18",
+        "src": "f",
+        "dst": "quant",
+        "label": "主流先完成低秩 F",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 300
+          },
+          {
+            "x": 318,
+            "y": 300
+          },
+          {
+            "x": 318,
+            "y": 450
+          },
+          {
+            "x": 336,
+            "y": 450
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e19",
+        "src": "q",
+        "dst": "beta",
+        "label": "主流提交次序",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 157,
+            "y": 496
+          },
+          {
+            "x": 157,
+            "y": 540
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e20",
+        "src": "pack",
+        "dst": "g",
+        "label": "打包后主流启动 G",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 336,
+            "y": 607
+          },
+          {
+            "x": 318,
+            "y": 607
+          },
+          {
+            "x": 318,
+            "y": 750
+          },
+          {
+            "x": 278,
+            "y": 750
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e21",
+        "src": "g",
+        "dst": "restore",
+        "label": "主流在恢复前汇合",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 764
+          },
+          {
+            "x": 296,
+            "y": 764
+          },
+          {
+            "x": 296,
+            "y": 900
+          },
+          {
+            "x": 336,
+            "y": 900
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e22",
+        "src": "conv",
+        "dst": "gr",
+        "label": "卷积后触发 G 回传",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 578,
+            "y": 1043
+          },
+          {
+            "x": 596,
+            "y": 1043
+          },
+          {
+            "x": 596,
+            "y": 1207
+          },
+          {
+            "x": 636,
+            "y": 1207
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e23",
+        "src": "norm",
+        "dst": "oa",
+        "label": "门控归一化与重排 → O · 头分发 A2A",
+        "order": false,
+        "shape": "[8,32,1536] · O 发送布局",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 1350
+          },
+          {
+            "x": 618,
+            "y": 1350
+          },
+          {
+            "x": 618,
+            "y": 1486
+          },
+          {
+            "x": 636,
+            "y": 1486
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e24",
+        "src": "oa",
+        "dst": "o",
+        "label": "O · 头分发 A2A → O · 局部矩阵乘",
+        "order": false,
+        "shape": "BF16 [256,1536]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 1500
+          },
+          {
+            "x": 296,
+            "y": 1500
+          },
+          {
+            "x": 296,
+            "y": 1486
+          },
+          {
+            "x": 278,
+            "y": 1486
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e25",
+        "src": "o",
+        "dst": "rs",
+        "label": "O · 局部矩阵乘 → O · ReduceScatter",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 1500
+          },
+          {
+            "x": 296,
+            "y": 1500
+          },
+          {
+            "x": 296,
+            "y": 1572
+          },
+          {
+            "x": 618,
+            "y": 1572
+          },
+          {
+            "x": 618,
+            "y": 1636
+          },
+          {
+            "x": 636,
+            "y": 1636
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e26",
+        "src": "rs",
+        "dst": "out",
+        "label": "O · ReduceScatter → 返回请求侧",
+        "order": false,
+        "shape": "BF16 [32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 1650
+          },
+          {
+            "x": 596,
+            "y": 1650
+          },
+          {
+            "x": 596,
+            "y": 1643
+          },
+          {
+            "x": 578,
+            "y": 1643
+          }
+        ],
+        "backedge": true
+      }
+    ],
+    "stages": [
+      {
+        "title": "投影与注意力计算",
+        "index": 0,
+        "x": 20,
+        "y": 18,
+        "w": 270,
+        "h": 1718
+      },
+      {
+        "title": "布局、向量与缓存",
+        "index": 1,
+        "x": 320,
+        "y": 18,
+        "w": 270,
+        "h": 1718
+      },
+      {
+        "title": "通信 · localTP8",
+        "index": 2,
+        "x": 620,
+        "y": 18,
+        "w": 270,
+        "h": 1718
+      }
+    ],
+    "windows": [
+      [
+        "F 计算 ∥ 输入 AG",
+        "F 只读本卡 hidden。量化前主流等输入 AG 完成。"
+      ],
+      [
+        "G 投影 ∥ QKV/β 回传",
+        "CCU 示例中，辅助流只等打包完成。AIV 模式下此处串行。"
+      ],
+      [
+        "Verify ∥ G 回传",
+        "卷积结束后分叉，在门控归一化前汇合。实际交集取决于后端与资源竞争。"
+      ]
+    ],
+    "parallelGroups": [
+      {
+        "id": "f:ag",
+        "title": "F 计算 ∥ 输入 AG",
+        "color": "#6ad9bc",
+        "parts": [
+          [
+            "f"
+          ],
+          [
+            "ag"
+          ]
+        ]
+      },
+      {
+        "id": "g:ret",
+        "title": "G 投影 ∥ QKV/β 回传",
+        "color": "#edae68",
+        "parts": [
+          [
+            "g"
+          ],
+          [
+            "ret"
+          ]
+        ]
+      },
+      {
+        "id": "core:gr",
+        "title": "Verify ∥ G 回传",
+        "color": "#b7a5ff",
+        "parts": [
+          [
+            "core"
+          ],
+          [
+            "gr"
+          ]
+        ]
+      }
+    ],
+    "observed": false,
+    "resourceLanes": true,
+    "width": 900,
+    "height": 1754
+  },
+  "dsa": {
+    "family": "dsa",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "Owner hidden",
+        "col": 1,
+        "row": 0,
+        "lines": [
+          "[32,7168] · BF16",
+          "保留裁剪前的图容量"
+        ],
+        "status": "sfa_v1.py · L2171",
+        "description": "begin_gate 在注意力预处理之前启动。G 使用独立输入收集，KV 和索引缓存归原请求。",
+        "source": "attention/sfa_v1.py#L2171",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "ag",
+        "title": "G 输入 · AllGather",
+        "col": 2,
+        "row": 1,
+        "lines": [
+          "[32,7168] → [256,7168]",
+          "每个设备复用一条通信流"
+        ],
+        "status": "kimi_k3.py · L714",
+        "description": "通信流先等 owner 输入就绪，再异步收集。各层使用同一设备的缓存流。",
+        "source": "models/kimi_k3/kimi_k3.py#L714",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "prolog",
+        "title": "MLA 预处理",
+        "col": 0,
+        "row": 1,
+        "lines": [
+          "本地 Q · 压缩 KV",
+          "按能力选择 Prolog 或原生实现"
+        ],
+        "status": "sfa_v1.py · L2222",
+        "description": "投影与 RoPE、缓存写入在 owner 完成。保留原始输入供 Indexer 的 K 分支使用。",
+        "source": "attention/sfa_v1.py#L2222",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "g",
+        "title": "G · BF16 GEMM",
+        "col": 0,
+        "row": 2,
+        "lines": [
+          "[256,7168] → [256,1536]",
+          "project_gate 等待 gather_work"
+        ],
+        "status": "kimi_k3.py · L728",
+        "description": "完成注意力预处理后调用 project_gate。投影完成后通信流等待当前计算流并发起 A2A。",
+        "source": "models/kimi_k3/kimi_k3.py#L728",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "gr",
+        "title": "G · 异步 A2A",
+        "col": 2,
+        "row": 3,
+        "lines": [
+          "[8,32,12,128]",
+          "finish_gate 在消费前等待"
+        ],
+        "status": "kimi_k3.py · L737",
+        "description": "返回闭包持有通信 work 和收发缓冲。使用 raw 分支时保留 rank-major 布局。",
+        "source": "models/kimi_k3/kimi_k3.py#L737",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "idx",
+        "title": "Indexer · Q/K 与 Top-K",
+        "col": 1,
+        "row": 3,
+        "lines": [
+          "本地 index KV → 稀疏索引",
+          "先写 K 缓存再做选择"
+        ],
+        "status": "sfa_v1.py · L2308",
+        "description": "有索引器时准备元数据，更新缓存并选择候选。允许复用索引的层按配置跳过 Top-K。",
+        "source": "attention/sfa_v1.py#L2308",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "cache",
+        "title": "Owner KV",
+        "col": 1,
+        "row": 4,
+        "lines": [
+          "KV 与 index cache",
+          "状态按请求保存"
+        ],
+        "status": "sfa_v1.py · L2192",
+        "description": "G 的细粒度投影不改变注意力缓存归属。",
+        "source": "attention/sfa_v1.py#L2192",
+        "kind": "cache",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 690,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "attn",
+        "title": "稀疏注意力 SFA",
+        "col": 0,
+        "row": 4,
+        "lines": [
+          "本卡 Q + 索引 + KV",
+          "读历史 KV，计算注意力"
+        ],
+        "status": "sfa_v1.py · L2340",
+        "description": "注意力和 V 升维无需等待 G 的 A2A。设备上能覆盖多长时间需要同版采样。",
+        "source": "attention/sfa_v1.py#L2340",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 690,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "uv",
+        "title": "V 升维 · UV",
+        "col": 0,
+        "row": 5,
+        "lines": [
+          "[32,96,128]",
+          "生成完整头的注意力输出"
+        ],
+        "status": "sfa_v1.py · L2363",
+        "description": "有效查询执行 _v_up_proj；空闲 owner 也要按共同容量参与 O 路径。",
+        "source": "attention/sfa_v1.py#L2363",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 840,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "post",
+        "title": "G 门控与发送布局",
+        "col": 1,
+        "row": 5,
+        "lines": [
+          "[8,32,1536] · BF16",
+          "mega_post_sfa_gate / 常规门控"
+        ],
+        "status": "sfa_v1.py · L1981",
+        "description": "G 和 O 同宽、支持融合、已有 raw G 且算子可用时直接组装发送缓冲。否则恢复 G、执行 flash_attention_gate，再补齐 O 输入。",
+        "source": "attention/sfa_v1.py#L1981",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 840,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "oa",
+        "title": "O · 头分发 A2A",
+        "col": 2,
+        "row": 6,
+        "lines": [
+          "[8,32,1536] → [256,1536]",
+          "按目标分片排好发送顺序"
+        ],
+        "status": "linear_op.py · L437",
+        "description": "每个 owner 发出 8 份头分片。每个 O rank 接到 256 行、每行 12 个头。融合门控可直接生成 send_buf，通信仍需执行。",
+        "source": "ops/linear_op.py#L437",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 990,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "o",
+        "title": "O · 局部矩阵乘",
+        "col": 0,
+        "row": 6,
+        "lines": [
+          "[256,1536] → [256,7168]",
+          "每张卡输出部分和"
+        ],
+        "status": "linear_op.py · L453",
+        "description": "按输入维切分 O。每张卡只乘本地的 1536 列，输出覆盖全部 hidden 通道。",
+        "source": "ops/linear_op.py#L453",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 990,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "rs",
+        "title": "O · ReduceScatter",
+        "col": 2,
+        "row": 7,
+        "lines": [
+          "[256,7168] → [32,7168]",
+          "按 token 求和并返回 owner"
+        ],
+        "status": "linear_op.py · L462",
+        "description": "同一批的 O 分发、投影、归约存在串行依赖。这里的组沿 DP 轴建立，全局 TP=1。",
+        "source": "ops/linear_op.py#L462",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 1140,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "out",
+        "title": "返回请求侧",
+        "col": 1,
+        "row": 7,
+        "lines": [
+          "[32,7168] · BF16",
+          "保留有效行，接入残差链"
+        ],
+        "status": "linear_op.py · L462",
+        "description": "每个 rank 只保留自己负责的 token。",
+        "source": "ops/linear_op.py#L462",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 1140,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "src": "in",
+        "dst": "ag",
+        "label": "Owner hidden → G 输入 · AllGather",
+        "order": false,
+        "shape": "[32,7168] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 286
+          },
+          {
+            "x": 636,
+            "y": 286
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e1",
+        "src": "ag",
+        "dst": "g",
+        "label": "G 输入 · AllGather → G · BF16 GEMM",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 300
+          },
+          {
+            "x": 296,
+            "y": 300
+          },
+          {
+            "x": 296,
+            "y": 429
+          },
+          {
+            "x": 278,
+            "y": 429
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e2",
+        "src": "g",
+        "dst": "gr",
+        "label": "G · BF16 GEMM → G · 异步 A2A",
+        "order": false,
+        "shape": "BF16 [256,1536]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 443
+          },
+          {
+            "x": 618,
+            "y": 443
+          },
+          {
+            "x": 618,
+            "y": 586
+          },
+          {
+            "x": 636,
+            "y": 586
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e3",
+        "src": "gr",
+        "dst": "post",
+        "label": "G · 异步 A2A → G 门控与发送布局",
+        "order": false,
+        "shape": "BF16 [8,32,12,128]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 600
+          },
+          {
+            "x": 618,
+            "y": 600
+          },
+          {
+            "x": 618,
+            "y": 886
+          },
+          {
+            "x": 578,
+            "y": 886
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e4",
+        "src": "in",
+        "dst": "prolog",
+        "label": "Owner hidden → MLA 预处理",
+        "order": false,
+        "shape": "[32,7168] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 143
+          },
+          {
+            "x": 296,
+            "y": 143
+          },
+          {
+            "x": 296,
+            "y": 279
+          },
+          {
+            "x": 278,
+            "y": 279
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e5",
+        "src": "prolog",
+        "dst": "idx",
+        "label": "MLA 预处理 → Indexer · Q/K 与 Top-K",
+        "order": false,
+        "shape": "本地 Q · 压缩 KV",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 293
+          },
+          {
+            "x": 318,
+            "y": 293
+          },
+          {
+            "x": 318,
+            "y": 579
+          },
+          {
+            "x": 336,
+            "y": 579
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e6",
+        "src": "idx",
+        "dst": "attn",
+        "label": "Indexer · Q/K 与 Top-K → 稀疏注意力 SFA",
+        "order": false,
+        "shape": "本地 index KV → 稀疏索引",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 593
+          },
+          {
+            "x": 296,
+            "y": 593
+          },
+          {
+            "x": 296,
+            "y": 736
+          },
+          {
+            "x": 278,
+            "y": 736
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e7",
+        "src": "attn",
+        "dst": "uv",
+        "label": "稀疏注意力 SFA → V 升维 · UV",
+        "order": false,
+        "shape": "本卡 Q + 索引 + KV",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 796
+          },
+          {
+            "x": 157,
+            "y": 840
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e8",
+        "src": "uv",
+        "dst": "post",
+        "label": "V 升维 · UV → G 门控与发送布局",
+        "order": false,
+        "shape": "[32,96,128]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 893
+          },
+          {
+            "x": 336,
+            "y": 893
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e9",
+        "src": "prolog",
+        "dst": "cache",
+        "label": "MLA 预处理 → Owner KV",
+        "order": false,
+        "shape": "本地 Q · 压缩 KV",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 307
+          },
+          {
+            "x": 314,
+            "y": 307
+          },
+          {
+            "x": 314,
+            "y": 736
+          },
+          {
+            "x": 336,
+            "y": 736
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e10",
+        "src": "cache",
+        "dst": "attn",
+        "label": "Owner KV → 稀疏注意力 SFA",
+        "order": false,
+        "shape": "KV 与 index cache",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 750
+          },
+          {
+            "x": 278,
+            "y": 750
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e11",
+        "src": "prolog",
+        "dst": "g",
+        "label": "预处理后提交 G",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 157,
+            "y": 346
+          },
+          {
+            "x": 157,
+            "y": 390
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e12",
+        "src": "g",
+        "dst": "idx",
+        "label": "先提交 G 投影",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 457
+          },
+          {
+            "x": 296,
+            "y": 457
+          },
+          {
+            "x": 296,
+            "y": 607
+          },
+          {
+            "x": 336,
+            "y": 607
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e13",
+        "src": "post",
+        "dst": "oa",
+        "label": "G 门控与发送布局 → O · 头分发 A2A",
+        "order": false,
+        "shape": "[8,32,1536] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 900
+          },
+          {
+            "x": 618,
+            "y": 900
+          },
+          {
+            "x": 618,
+            "y": 1036
+          },
+          {
+            "x": 636,
+            "y": 1036
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e14",
+        "src": "oa",
+        "dst": "o",
+        "label": "O · 头分发 A2A → O · 局部矩阵乘",
+        "order": false,
+        "shape": "BF16 [256,1536]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 1050
+          },
+          {
+            "x": 296,
+            "y": 1050
+          },
+          {
+            "x": 296,
+            "y": 1036
+          },
+          {
+            "x": 278,
+            "y": 1036
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e15",
+        "src": "o",
+        "dst": "rs",
+        "label": "O · 局部矩阵乘 → O · ReduceScatter",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 1050
+          },
+          {
+            "x": 296,
+            "y": 1050
+          },
+          {
+            "x": 296,
+            "y": 1122
+          },
+          {
+            "x": 618,
+            "y": 1122
+          },
+          {
+            "x": 618,
+            "y": 1186
+          },
+          {
+            "x": 636,
+            "y": 1186
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e16",
+        "src": "rs",
+        "dst": "out",
+        "label": "O · ReduceScatter → 返回请求侧",
+        "order": false,
+        "shape": "BF16 [32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 1200
+          },
+          {
+            "x": 596,
+            "y": 1200
+          },
+          {
+            "x": 596,
+            "y": 1193
+          },
+          {
+            "x": 578,
+            "y": 1193
+          }
+        ],
+        "backedge": true
+      }
+    ],
+    "stages": [
+      {
+        "title": "投影与注意力计算",
+        "index": 0,
+        "x": 20,
+        "y": 18,
+        "w": 270,
+        "h": 1268
+      },
+      {
+        "title": "布局、向量与缓存",
+        "index": 1,
+        "x": 320,
+        "y": 18,
+        "w": 270,
+        "h": 1268
+      },
+      {
+        "title": "通信 · localTP8",
+        "index": 2,
+        "x": 620,
+        "y": 18,
+        "w": 270,
+        "h": 1268
+      }
+    ],
+    "windows": [
+      [
+        "G 输入 AG ∥ MLA 预处理",
+        "先发起收集，project_gate 在预处理后等 AG。"
+      ],
+      [
+        "G 回传 ∥ Indexer",
+        "索引与注意力不消费 G。最晚在 UV 之后、门控之前等返回。"
+      ]
+    ],
+    "parallelGroups": [
+      {
+        "id": "ag:prolog",
+        "title": "G 输入 AG ∥ MLA 预处理",
+        "color": "#6ad9bc",
+        "parts": [
+          [
+            "ag"
+          ],
+          [
+            "prolog"
+          ]
+        ]
+      },
+      {
+        "id": "gr:idx",
+        "title": "G 回传 ∥ Indexer",
+        "color": "#edae68",
+        "parts": [
+          [
+            "gr"
+          ],
+          [
+            "idx"
+          ]
+        ]
+      }
+    ],
+    "observed": false,
+    "resourceLanes": true,
+    "width": 900,
+    "height": 1304
+  },
+  "shared": {
+    "family": "shared",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "Owner hidden + Router",
+        "col": 0,
+        "row": 0,
+        "lines": [
+          "[32,7168] → [32,896]",
+          "路由与共享分支读同一输入"
+        ],
+        "status": "kimi_k3.py · L524",
+        "description": "896 个 routed experts，无冗余时每卡 14 个。共享专家使用独立的 localTP 尺寸。",
+        "source": "models/kimi_k3/kimi_k3.py#L524",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "prep",
+        "title": "Latent 输入量化",
+        "col": 0,
+        "row": 1,
+        "lines": [
+          "[32,7168] · 本地输入",
+          "主流记录 down_quant_done"
+        ],
+        "status": "fused_moe.py · L927",
+        "description": "Top-K 在独立流上等量化完成；共享 AG 只等待更早的 input_ready。",
+        "source": "ops/fused_moe/fused_moe.py#L927",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "latent",
+        "title": "Latent Down",
+        "col": 0,
+        "row": 2,
+        "lines": [
+          "[32,7168] → [32,3584]",
+          "主流使用已量化的输入"
+        ],
+        "status": "fused_moe.py · L925",
+        "description": "投影支持拆分准备时，记录输入事件与量化完成事件。共享收集读取原始输入。",
+        "source": "ops/fused_moe/fused_moe.py#L925",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "ag",
+        "title": "Shared · AllGather",
+        "col": 2,
+        "row": 2,
+        "lines": [
+          "[32,7168] → [256,7168]",
+          "共享流等 input_ready"
+        ],
+        "status": "shared_experts.py · L925",
+        "description": "按共享专家组汇集。优化路径在进入 routed forward 前等待 shared 输入收集，保持通信次序。",
+        "source": "ops/fused_moe/shared_experts.py#L925",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "top",
+        "title": "Top-K · 独立流",
+        "col": 1,
+        "row": 2,
+        "lines": [
+          "按 token 选专家",
+          "量化事件与 router logits"
+        ],
+        "status": "fused_moe.py · L936",
+        "description": "分阶段路径将 topk_done 作为共享输入准备就绪点，routed_dispatch_start 作为共享首投影的等待点。",
+        "source": "ops/fused_moe/fused_moe.py#L936",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "dispatch",
+        "title": "MC2 · Dispatch",
+        "col": 0,
+        "row": 3,
+        "lines": [
+          "跨 EP64 分发",
+          "分组行数由路由决定"
+        ],
+        "status": "fused_moe.py · L937",
+        "description": "路由 token 送至对应专家，分发与共享分支使用不同张量。",
+        "source": "ops/fused_moe/fused_moe.py#L937",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "up",
+        "title": "Shared gate / up",
+        "col": 1,
+        "row": 3,
+        "lines": [
+          "[256,7168] → [256,1536]",
+          "等待 routed_dispatch_start"
+        ],
+        "status": "shared_experts.py · L1101",
+        "description": "Gate、Up 各分到 768 列。Kimi 的 MXFP8 权重按适配后的布局送入线性层。",
+        "source": "ops/fused_moe/shared_experts.py#L1101",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "gmm1",
+        "title": "路由 GMM1",
+        "col": 0,
+        "row": 4,
+        "lines": [
+          "按专家分组执行首投影",
+          "路由激活与中间量化"
+        ],
+        "status": "fused_moe.py · L937",
+        "description": "GMM1 之后，路由激活、量化完成才能开始第二次分组投影。",
+        "source": "ops/fused_moe/fused_moe.py#L937",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 690,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "gmm2",
+        "title": "路由 GMM2",
+        "col": 0,
+        "row": 5,
+        "lines": [
+          "每卡 14 个专家分组",
+          "按 groupList 计算"
+        ],
+        "status": "fused_moe.py · L937",
+        "description": "GMM2 开始附近可以提交共享激活和量化。分阶段事件由 routed 实现提供。",
+        "source": "ops/fused_moe/fused_moe.py#L937",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 840,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "act",
+        "title": "激活与量化",
+        "col": 1,
+        "row": 5,
+        "lines": [
+          "[256,1536] → [256,768]",
+          "等待共享激活事件"
+        ],
+        "status": "shared_experts.py · L1301",
+        "description": "shared_activation_overlap_start 允许共享激活与 GMM2 重叠。MXFP 的激活融合还要满足算子及格式约束。",
+        "source": "ops/fused_moe/shared_experts.py#L1301",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 840,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "combine",
+        "title": "MC2 · Combine",
+        "col": 0,
+        "row": 6,
+        "lines": [
+          "路由分支返回 owner",
+          "维持 latent 宽度"
+        ],
+        "status": "fused_moe.py · L937",
+        "description": "共享 Down 等待的是 combine 开始事件。",
+        "source": "ops/fused_moe/fused_moe.py#L937",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 990,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "down",
+        "title": "Shared down",
+        "col": 1,
+        "row": 6,
+        "lines": [
+          "[256,768] → [256,7168]",
+          "等待 routed_combine_start"
+        ],
+        "status": "shared_experts.py · L1319",
+        "description": "下投影只处理本地分片，输出为部分和。",
+        "source": "ops/fused_moe/shared_experts.py#L1319",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 990,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "rs",
+        "title": "Shared · ReduceScatter",
+        "col": 2,
+        "row": 7,
+        "lines": [
+          "[256,7168] → [32,7168]",
+          "按组关系决定何时启动"
+        ],
+        "status": "fused_moe.py · L943",
+        "description": "共享组与 MC2 的 device_group 不同时可提前发 RS；共组需等待 routed_finalize_done。",
+        "source": "ops/fused_moe/fused_moe.py#L943",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 1140,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "latentup",
+        "title": "Latent Up",
+        "col": 0,
+        "row": 7,
+        "lines": [
+          "[32,3584] → [32,7168]",
+          "先升维再等待共享输出"
+        ],
+        "status": "fused_moe.py · L670",
+        "description": "主流执行路由专家输出变换，之后等待共享流。",
+        "source": "ops/fused_moe/fused_moe.py#L670",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 1140,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "out",
+        "title": "合并两路输出",
+        "col": 1,
+        "row": 8,
+        "lines": [
+          "[32,7168] · owner",
+          "支持延后残差相加"
+        ],
+        "status": "kimi_k3.py · L505",
+        "description": "满足 latent MoE、共享 TP 等条件时，可把相加延后交给残差路径。",
+        "source": "models/kimi_k3/kimi_k3.py#L505",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 1290,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "src": "in",
+        "dst": "prep",
+        "label": "Owner hidden + Router → Latent 输入量化",
+        "order": false,
+        "shape": "[32,7168] → [32,896]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 196
+          },
+          {
+            "x": 157,
+            "y": 240
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e1",
+        "src": "prep",
+        "dst": "latent",
+        "label": "Latent 输入量化 → Latent Down",
+        "order": false,
+        "shape": "[32,7168] · 本地输入",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 346
+          },
+          {
+            "x": 157,
+            "y": 390
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e2",
+        "src": "latent",
+        "dst": "dispatch",
+        "label": "Latent Down → MC2 · Dispatch",
+        "order": false,
+        "shape": "[32,7168] → [32,3584]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 496
+          },
+          {
+            "x": 157,
+            "y": 540
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e3",
+        "src": "dispatch",
+        "dst": "gmm1",
+        "label": "MC2 · Dispatch → 路由 GMM1",
+        "order": false,
+        "shape": "跨 EP64 分发",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 646
+          },
+          {
+            "x": 157,
+            "y": 690
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e4",
+        "src": "gmm1",
+        "dst": "gmm2",
+        "label": "路由 GMM1 → 路由 GMM2",
+        "order": false,
+        "shape": "按专家分组执行首投影",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 796
+          },
+          {
+            "x": 157,
+            "y": 840
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e5",
+        "src": "gmm2",
+        "dst": "combine",
+        "label": "路由 GMM2 → MC2 · Combine",
+        "order": false,
+        "shape": "每卡 14 个专家分组",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 946
+          },
+          {
+            "x": 157,
+            "y": 990
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e6",
+        "src": "combine",
+        "dst": "latentup",
+        "label": "MC2 · Combine → Latent Up",
+        "order": false,
+        "shape": "路由分支返回 owner",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 157,
+            "y": 1096
+          },
+          {
+            "x": 157,
+            "y": 1140
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e7",
+        "src": "latentup",
+        "dst": "out",
+        "label": "Latent Up → 合并两路输出",
+        "order": false,
+        "shape": "[32,3584] → [32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 1193
+          },
+          {
+            "x": 318,
+            "y": 1193
+          },
+          {
+            "x": 318,
+            "y": 1343
+          },
+          {
+            "x": 336,
+            "y": 1343
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e8",
+        "src": "in",
+        "dst": "ag",
+        "label": "Owner hidden + Router → Shared · AllGather",
+        "order": false,
+        "shape": "[32,7168] → [32,896]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 136
+          },
+          {
+            "x": 618,
+            "y": 136
+          },
+          {
+            "x": 618,
+            "y": 429
+          },
+          {
+            "x": 636,
+            "y": 429
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e9",
+        "src": "ag",
+        "dst": "up",
+        "label": "Shared · AllGather → Shared gate / up",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 443
+          },
+          {
+            "x": 596,
+            "y": 443
+          },
+          {
+            "x": 596,
+            "y": 593
+          },
+          {
+            "x": 578,
+            "y": 593
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e10",
+        "src": "up",
+        "dst": "act",
+        "label": "Shared gate / up → 激活与量化",
+        "order": false,
+        "shape": "[256,7168] → [256,1536]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 457,
+            "y": 646
+          },
+          {
+            "x": 457,
+            "y": 840
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e11",
+        "src": "act",
+        "dst": "down",
+        "label": "激活与量化 → Shared down",
+        "order": false,
+        "shape": "[256,1536] → [256,768]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 457,
+            "y": 946
+          },
+          {
+            "x": 457,
+            "y": 990
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e12",
+        "src": "down",
+        "dst": "rs",
+        "label": "Shared down → Shared · ReduceScatter",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 1043
+          },
+          {
+            "x": 618,
+            "y": 1043
+          },
+          {
+            "x": 618,
+            "y": 1186
+          },
+          {
+            "x": 636,
+            "y": 1186
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e13",
+        "src": "rs",
+        "dst": "out",
+        "label": "Shared · ReduceScatter → 合并两路输出",
+        "order": false,
+        "shape": "BF16 [32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 1200
+          },
+          {
+            "x": 596,
+            "y": 1200
+          },
+          {
+            "x": 596,
+            "y": 1343
+          },
+          {
+            "x": 578,
+            "y": 1343
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e14",
+        "src": "ag",
+        "dst": "dispatch",
+        "label": "主流等待共享输入就绪",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 636,
+            "y": 457
+          },
+          {
+            "x": 618,
+            "y": 457
+          },
+          {
+            "x": 618,
+            "y": 522
+          },
+          {
+            "x": 296,
+            "y": 522
+          },
+          {
+            "x": 296,
+            "y": 586
+          },
+          {
+            "x": 278,
+            "y": 586
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e15",
+        "src": "prep",
+        "dst": "top",
+        "label": "down_quant_done",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 293
+          },
+          {
+            "x": 296,
+            "y": 293
+          },
+          {
+            "x": 296,
+            "y": 429
+          },
+          {
+            "x": 336,
+            "y": 429
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e16",
+        "src": "in",
+        "dst": "top",
+        "label": "Router logits",
+        "order": false,
+        "shape": "[32,896]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 150
+          },
+          {
+            "x": 296,
+            "y": 150
+          },
+          {
+            "x": 296,
+            "y": 293
+          },
+          {
+            "x": 318,
+            "y": 293
+          },
+          {
+            "x": 318,
+            "y": 443
+          },
+          {
+            "x": 336,
+            "y": 443
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e17",
+        "src": "top",
+        "dst": "dispatch",
+        "label": "Top-K 权重与 ID",
+        "order": false,
+        "shape": "按 token 选专家",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 336,
+            "y": 457
+          },
+          {
+            "x": 318,
+            "y": 457
+          },
+          {
+            "x": 318,
+            "y": 600
+          },
+          {
+            "x": 278,
+            "y": 600
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e18",
+        "src": "top",
+        "dst": "up",
+        "label": "topk_done 与 routed_dispatch_start",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 457,
+            "y": 496
+          },
+          {
+            "x": 457,
+            "y": 540
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e19",
+        "src": "latent",
+        "dst": "up",
+        "label": "等待路由分发启动",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 443
+          },
+          {
+            "x": 314,
+            "y": 443
+          },
+          {
+            "x": 314,
+            "y": 593
+          },
+          {
+            "x": 336,
+            "y": 593
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e20",
+        "src": "gmm1",
+        "dst": "act",
+        "label": "GMM2 前的阶段事件",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 743
+          },
+          {
+            "x": 296,
+            "y": 743
+          },
+          {
+            "x": 296,
+            "y": 893
+          },
+          {
+            "x": 336,
+            "y": 893
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e21",
+        "src": "gmm2",
+        "dst": "down",
+        "label": "Combine 开始事件",
+        "order": true,
+        "shape": "调度约束",
+        "description": "虚线标出提交顺序或显式等待。下游必须遵守这条调度约束。",
+        "points": [
+          {
+            "x": 278,
+            "y": 893
+          },
+          {
+            "x": 296,
+            "y": 893
+          },
+          {
+            "x": 296,
+            "y": 1043
+          },
+          {
+            "x": 336,
+            "y": 1043
+          }
+        ],
+        "backedge": false
+      }
+    ],
+    "stages": [
+      {
+        "title": "路由专家 · EP64",
+        "index": 0,
+        "x": 20,
+        "y": 18,
+        "w": 270,
+        "h": 1418
+      },
+      {
+        "title": "共享专家 · localTP8",
+        "index": 1,
+        "x": 320,
+        "y": 18,
+        "w": 270,
+        "h": 1418
+      },
+      {
+        "title": "通信与汇合",
+        "index": 2,
+        "x": 620,
+        "y": 18,
+        "w": 270,
+        "h": 1418
+      }
+    ],
+    "windows": [
+      [
+        "Latent Down ∥ AG",
+        "原始 hidden 就绪即可收集，投影只读本地输入。"
+      ],
+      [
+        "Gate / Up ∥ Dispatch",
+        "共享首投影等分发开始事件。融合 MC2 缺少中间事件时调度会不同。"
+      ],
+      [
+        "激活与量化 ∥ GMM2",
+        "共享激活等待共享投影和路由阶段事件。两路对向量核的竞争会影响实际交集。"
+      ],
+      [
+        "Down ∥ Combine",
+        "共享激活先等 GMM2 阶段事件，Down 再等 Combine 开始。"
+      ],
+      [
+        "Latent Up ∥ RS",
+        "异组可提前归约。在主流消费 Shared 输出前完成汇合。"
+      ]
+    ],
+    "parallelGroups": [
+      {
+        "id": "latent:ag",
+        "title": "Latent Down ∥ AG",
+        "color": "#6ad9bc",
+        "parts": [
+          [
+            "latent"
+          ],
+          [
+            "ag"
+          ]
+        ]
+      },
+      {
+        "id": "up:dispatch",
+        "title": "Gate / Up ∥ Dispatch",
+        "color": "#edae68",
+        "parts": [
+          [
+            "up"
+          ],
+          [
+            "dispatch"
+          ]
+        ]
+      },
+      {
+        "id": "act:gmm2",
+        "title": "激活与量化 ∥ GMM2",
+        "color": "#b7a5ff",
+        "parts": [
+          [
+            "act"
+          ],
+          [
+            "gmm2"
+          ]
+        ]
+      },
+      {
+        "id": "down:combine",
+        "title": "Down ∥ Combine",
+        "color": "#80c1ff",
+        "parts": [
+          [
+            "down"
+          ],
+          [
+            "combine"
+          ]
+        ]
+      },
+      {
+        "id": "latentup:rs",
+        "title": "Latent Up ∥ RS",
+        "color": "#efa2b2",
+        "parts": [
+          [
+            "latentup"
+          ],
+          [
+            "rs"
+          ]
+        ]
+      }
+    ],
+    "observed": false,
+    "resourceLanes": true,
+    "width": 900,
+    "height": 1454
+  },
+  "embedding": {
+    "family": "embedding",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "输入 token IDs",
+        "col": 0,
+        "row": 0,
+        "lines": [
+          "T = 32 · E = 128",
+          "按固定交换容量补齐"
+        ],
+        "status": "vocab_parallel_embedding.py · L231",
+        "description": "细粒度 TP 取 E = max(potential_max_tokens, max_num_batched_tokens)。示例 E 为 128。",
+        "source": "ops/vocab_parallel_embedding.py#L231",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "ag",
+        "title": "ID · AllGather",
+        "col": 2,
+        "row": 0,
+        "lines": [
+          "[128] → [1024]",
+          "8 份 ID"
+        ],
+        "status": "vocab_parallel_embedding.py · L401",
+        "description": "同组各 rank 都要查相同的 ID 列表。",
+        "source": "ops/vocab_parallel_embedding.py#L401",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "mask",
+        "title": "本地词表映射",
+        "col": 1,
+        "row": 1,
+        "lines": [
+          "163840 ÷ 8 = 20480 行",
+          "越界 ID 生成 mask"
+        ],
+        "status": "vocab_parallel_embedding.py · L406",
+        "description": "先映射到本地词表区间。padding ID 也可能是合法 token，最后必须按原长度裁剪。",
+        "source": "ops/vocab_parallel_embedding.py#L406",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "lookup",
+        "title": "Lookup + mask",
+        "col": 1,
+        "row": 2,
+        "lines": [
+          "[1024,7168] · BF16",
+          "非本片贡献置零"
+        ],
+        "status": "vocab_parallel_embedding.py · L414",
+        "description": "每张卡只为命中自己词表分片的 ID 提供有效向量。",
+        "source": "ops/vocab_parallel_embedding.py#L414",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "rs",
+        "title": "向量 · ReduceScatter",
+        "col": 2,
+        "row": 2,
+        "lines": [
+          "[1024,7168] → [128,7168]",
+          "组内归约，归还 owner"
+        ],
+        "status": "vocab_parallel_embedding.py · L416",
+        "description": "通信大头是向量。此处按交换容量 E 计费。",
+        "source": "ops/vocab_parallel_embedding.py#L416",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "out",
+        "title": "裁有效行",
+        "col": 0,
+        "row": 3,
+        "lines": [
+          "[32,7168]",
+          "进入主模型"
+        ],
+        "status": "vocab_parallel_embedding.py · L420",
+        "description": "恢复原始 token 行数，保证多模态 mask 和 embedding 行序一致。",
+        "source": "ops/vocab_parallel_embedding.py#L420",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "src": "in",
+        "dst": "ag",
+        "label": "输入 token IDs → ID · AllGather",
+        "order": false,
+        "shape": "T = 32 · E = 128",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 136
+          },
+          {
+            "x": 636,
+            "y": 136
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e1",
+        "src": "ag",
+        "dst": "mask",
+        "label": "ID · AllGather → 本地词表映射",
+        "order": false,
+        "shape": "[128] → [1024]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 150
+          },
+          {
+            "x": 596,
+            "y": 150
+          },
+          {
+            "x": 596,
+            "y": 293
+          },
+          {
+            "x": 578,
+            "y": 293
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e2",
+        "src": "mask",
+        "dst": "lookup",
+        "label": "本地词表映射 → Lookup + mask",
+        "order": false,
+        "shape": "163840 ÷ 8 = 20480 行",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 457,
+            "y": 346
+          },
+          {
+            "x": 457,
+            "y": 390
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e3",
+        "src": "lookup",
+        "dst": "rs",
+        "label": "Lookup + mask → 向量 · ReduceScatter",
+        "order": false,
+        "shape": "[1024,7168] · BF16",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 443
+          },
+          {
+            "x": 618,
+            "y": 443
+          },
+          {
+            "x": 618,
+            "y": 436
+          },
+          {
+            "x": 636,
+            "y": 436
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e4",
+        "src": "rs",
+        "dst": "out",
+        "label": "向量 · ReduceScatter → 裁有效行",
+        "order": false,
+        "shape": "BF16 [128,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 450
+          },
+          {
+            "x": 596,
+            "y": 450
+          },
+          {
+            "x": 596,
+            "y": 593
+          },
+          {
+            "x": 278,
+            "y": 593
+          }
+        ],
+        "backedge": true
+      }
+    ],
+    "stages": [
+      {
+        "title": "Owner · 请求侧",
+        "index": 0,
+        "x": 20,
+        "y": 18,
+        "w": 270,
+        "h": 668
+      },
+      {
+        "title": "本地分片计算",
+        "index": 1,
+        "x": 320,
+        "y": 18,
+        "w": 270,
+        "h": 668
+      },
+      {
+        "title": "通信 · localTP8",
+        "index": 2,
+        "x": 620,
+        "y": 18,
+        "w": 270,
+        "h": 668
+      }
+    ],
+    "windows": [
+      [
+        "输入容量决定通信量",
+        "这里是一次 ID AG、一次向量 RS。固定 S=8 时，E 从 384 增到 8192，向量字节数扩大 21.33 倍。"
+      ]
+    ],
+    "parallelGroups": [],
+    "observed": false,
+    "resourceLanes": true,
+    "width": 900,
+    "height": 704
+  },
+  "dense": {
+    "family": "dense",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "首层 MLP 输入",
+        "col": 0,
+        "row": 0,
+        "lines": [
+          "[32,7168]",
+          "owner 本地行"
+        ],
+        "status": "linear_op.py · L344",
+        "description": "只覆盖非 MoE 层的 gate_up_proj 和 down_proj。",
+        "source": "ops/linear_op.py#L344",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "ag",
+        "title": "Hidden · AllGather",
+        "col": 2,
+        "row": 0,
+        "lines": [
+          "[32,7168] → [256,7168]",
+          "沿 DP 轴汇集 token"
+        ],
+        "status": "linear_op.py · L353",
+        "description": "gate/up 列并行包装器先收集输入。",
+        "source": "ops/linear_op.py#L353",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "up",
+        "title": "Gate / Up 投影",
+        "col": 1,
+        "row": 1,
+        "lines": [
+          "[256,7168] → [256,8448]",
+          "33792 ÷ 8 = 4224"
+        ],
+        "status": "linear_op.py · L354",
+        "description": "两个投影各保留 4224 个中间通道，配对切分。",
+        "source": "ops/linear_op.py#L354",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "act",
+        "title": "局部激活",
+        "col": 1,
+        "row": 2,
+        "lines": [
+          "[256,8448] → [256,4224]",
+          "按本卡通道配对"
+        ],
+        "status": "kimi_k3.py · L275",
+        "description": "激活只消费本地通道，无需额外通信。",
+        "source": "models/kimi_k3/kimi_k3.py#L275",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "down",
+        "title": "Down 投影",
+        "col": 1,
+        "row": 3,
+        "lines": [
+          "[256,4224] → [256,7168]",
+          "输出部分和"
+        ],
+        "status": "linear_op.py · L373",
+        "description": "Down 使用与 Gate/Up 相同的中间维分片。",
+        "source": "ops/linear_op.py#L373",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "rs",
+        "title": "Hidden · ReduceScatter",
+        "col": 2,
+        "row": 3,
+        "lines": [
+          "[256,7168] → [32,7168]",
+          "返回 owner"
+        ],
+        "status": "linear_op.py · L374",
+        "description": "归约同一行的各分片贡献。",
+        "source": "ops/linear_op.py#L374",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 540,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "out",
+        "title": "残差入口",
+        "col": 0,
+        "row": 4,
+        "lines": [
+          "[32,7168]",
+          "下一层"
+        ],
+        "status": "linear_op.py · L374",
+        "description": "单批按数据依赖串行。",
+        "source": "ops/linear_op.py#L374",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 690,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "src": "in",
+        "dst": "ag",
+        "label": "首层 MLP 输入 → Hidden · AllGather",
+        "order": false,
+        "shape": "[32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 136
+          },
+          {
+            "x": 636,
+            "y": 136
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e1",
+        "src": "ag",
+        "dst": "up",
+        "label": "Hidden · AllGather → Gate / Up 投影",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 150
+          },
+          {
+            "x": 596,
+            "y": 150
+          },
+          {
+            "x": 596,
+            "y": 293
+          },
+          {
+            "x": 578,
+            "y": 293
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e2",
+        "src": "up",
+        "dst": "act",
+        "label": "Gate / Up 投影 → 局部激活",
+        "order": false,
+        "shape": "[256,7168] → [256,8448]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 457,
+            "y": 346
+          },
+          {
+            "x": 457,
+            "y": 390
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e3",
+        "src": "act",
+        "dst": "down",
+        "label": "局部激活 → Down 投影",
+        "order": false,
+        "shape": "[256,8448] → [256,4224]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 457,
+            "y": 496
+          },
+          {
+            "x": 457,
+            "y": 540
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e4",
+        "src": "down",
+        "dst": "rs",
+        "label": "Down 投影 → Hidden · ReduceScatter",
+        "order": false,
+        "shape": "BF16 [256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 593
+          },
+          {
+            "x": 618,
+            "y": 593
+          },
+          {
+            "x": 618,
+            "y": 586
+          },
+          {
+            "x": 636,
+            "y": 586
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e5",
+        "src": "rs",
+        "dst": "out",
+        "label": "Hidden · ReduceScatter → 残差入口",
+        "order": false,
+        "shape": "BF16 [32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 600
+          },
+          {
+            "x": 596,
+            "y": 600
+          },
+          {
+            "x": 596,
+            "y": 743
+          },
+          {
+            "x": 278,
+            "y": 743
+          }
+        ],
+        "backedge": true
+      }
+    ],
+    "stages": [
+      {
+        "title": "Owner · 请求侧",
+        "index": 0,
+        "x": 20,
+        "y": 18,
+        "w": 270,
+        "h": 818
+      },
+      {
+        "title": "本地分片计算",
+        "index": 1,
+        "x": 320,
+        "y": 18,
+        "w": 270,
+        "h": 818
+      },
+      {
+        "title": "通信 · localTP8",
+        "index": 2,
+        "x": 620,
+        "y": 18,
+        "w": 270,
+        "h": 818
+      }
+    ],
+    "windows": [
+      [
+        "一对 collective",
+        "列并行包装器收集，行并行包装器归约。两次通信之间只有局部 MLP。"
+      ]
+    ],
+    "parallelGroups": [],
+    "observed": false,
+    "resourceLanes": true,
+    "width": 900,
+    "height": 854
+  },
+  "head": {
+    "family": "head",
+    "nodes": [
+      {
+        "id": "in",
+        "title": "待打分 hidden",
+        "col": 0,
+        "row": 0,
+        "lines": [
+          "L = 32 · [32,7168]",
+          "示例按主模型验证行计"
+        ],
+        "status": "vocab_parallel_embedding.py · L637",
+        "description": "L 是参与打分的行数，和 embedding 的静态容量独立。",
+        "source": "ops/vocab_parallel_embedding.py#L637",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      },
+      {
+        "id": "ag",
+        "title": "Hidden · AllGather",
+        "col": 2,
+        "row": 0,
+        "lines": [
+          "[32,7168] → [256,7168]",
+          "全部 owner 的打分行"
+        ],
+        "status": "vocab_parallel_embedding.py · L543",
+        "description": "草稿调用可传入额外的 pad 容量，此处展示主模型。",
+        "source": "ops/vocab_parallel_embedding.py#L543",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 90,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "mm",
+        "title": "LM head · GEMM",
+        "col": 1,
+        "row": 1,
+        "lines": [
+          "[256,7168] → [256,20480]",
+          "沿词表维投影"
+        ],
+        "status": "vocab_parallel_embedding.py · L645",
+        "description": "每张卡为全部 token 投影本地的 1/8 词表。",
+        "source": "ops/vocab_parallel_embedding.py#L645",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 336,
+        "y": 240,
+        "w": 242,
+        "h": 106,
+        "stage": 1
+      },
+      {
+        "id": "a2a",
+        "title": "Logits · A2A",
+        "col": 2,
+        "row": 2,
+        "lines": [
+          "[8,32,20480]",
+          "按 owner 交换词表块"
+        ],
+        "status": "vocab_parallel_embedding.py · L535",
+        "description": "将所有来源的词表分片送回对应的 token owner。使用候选集合的专用路径需要按实际数量计费。",
+        "source": "ops/vocab_parallel_embedding.py#L535",
+        "kind": "comm",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 636,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 2
+      },
+      {
+        "id": "out",
+        "title": "重排与采样",
+        "col": 0,
+        "row": 2,
+        "lines": [
+          "[32,163840]",
+          "拼回完整词表并裁 padding"
+        ],
+        "status": "vocab_parallel_embedding.py · L538",
+        "description": "交换后按行重排，再沿词表维展平。",
+        "source": "ops/vocab_parallel_embedding.py#L538",
+        "kind": "op",
+        "evidenceKind": "source",
+        "records": [],
+        "x": 36,
+        "y": 390,
+        "w": 242,
+        "h": 106,
+        "stage": 0
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "src": "in",
+        "dst": "ag",
+        "label": "待打分 hidden → Hidden · AllGather",
+        "order": false,
+        "shape": "L = 32 · [32,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 278,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 143
+          },
+          {
+            "x": 618,
+            "y": 136
+          },
+          {
+            "x": 636,
+            "y": 136
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e1",
+        "src": "ag",
+        "dst": "mm",
+        "label": "Hidden · AllGather → LM head · GEMM",
+        "order": false,
+        "shape": "[256,7168]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 150
+          },
+          {
+            "x": 596,
+            "y": 150
+          },
+          {
+            "x": 596,
+            "y": 286
+          },
+          {
+            "x": 578,
+            "y": 286
+          }
+        ],
+        "backedge": true
+      },
+      {
+        "id": "e2",
+        "src": "mm",
+        "dst": "a2a",
+        "label": "LM head · GEMM → Logits · A2A",
+        "order": false,
+        "shape": "[256,20480]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 578,
+            "y": 300
+          },
+          {
+            "x": 618,
+            "y": 300
+          },
+          {
+            "x": 618,
+            "y": 436
+          },
+          {
+            "x": 636,
+            "y": 436
+          }
+        ],
+        "backedge": false
+      },
+      {
+        "id": "e3",
+        "src": "a2a",
+        "dst": "out",
+        "label": "Logits · A2A → 重排与采样",
+        "order": false,
+        "shape": "[8,32,20480]",
+        "description": "实线表示数据依赖。消费者需要上游结果就绪。",
+        "points": [
+          {
+            "x": 636,
+            "y": 450
+          },
+          {
+            "x": 296,
+            "y": 450
+          },
+          {
+            "x": 296,
+            "y": 443
+          },
+          {
+            "x": 278,
+            "y": 443
+          }
+        ],
+        "backedge": true
+      }
+    ],
+    "stages": [
+      {
+        "title": "Owner · 请求侧",
+        "index": 0,
+        "x": 20,
+        "y": 18,
+        "w": 270,
+        "h": 518
+      },
+      {
+        "title": "本地分片计算",
+        "index": 1,
+        "x": 320,
+        "y": 18,
+        "w": 270,
+        "h": 518
+      },
+      {
+        "title": "通信 · localTP8",
+        "index": 2,
+        "x": 620,
+        "y": 18,
+        "w": 270,
+        "h": 518
+      }
+    ],
+    "windows": [
+      [
+        "完整 logits 路径",
+        "按顺序执行 hidden AG、分片打分和 logits A2A。采样需要等待所有词表分片就绪。"
+      ]
+    ],
+    "parallelGroups": [],
+    "observed": false,
+    "resourceLanes": true,
+    "width": 900,
+    "height": 554
+  }
+}

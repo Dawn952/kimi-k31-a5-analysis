@@ -15,3 +15,83 @@ body[data-page=localtp] .sidebar .side-bottom{display:none}
 .lp-chunk-cost{border-left:3px solid #d7b77c;background:#2a2b2d;padding:14px 18px;margin-top:15px}.lp-chunk-cost b{font-size:12px;color:#edcf9b}.lp-chunk-cost p,.lp-chunk-cost small{font-size:11px;color:#b9c4ca;line-height:1.85;display:block}.lp-chunk-cost strong{color:#f3dbaa}
 
 .lp-profile-proof{background:#11232f;border:1px solid #3d596c;padding:18px;border-radius:8px;margin:18px 0}.lp-profile-proof b{color:#d3e9ec}.lp-profile-proof p{font-size:12px;line-height:1.85;color:#aac3d1}.lp-profile-proof .data-table{font-size:12px}
+
+/* A5 source design and historical device trace */
+#lp-results{--lp-aqua:#75ddcd;--lp-muted:#9db5c4;--lp-line:#2d4350;color:#e4eff3;min-width:0}
+#lp-results .panel{background:#101e27;border:1px solid var(--lp-line);border-radius:14px}
+#lp-results :is(button,select){background:#162b37;border:1px solid #354f5d;color:#c9dce5;padding:7px 12px;font-size:12px;border-radius:7px}
+#lp-results button:hover,#lp-results select:hover{border-color:var(--lp-aqua);color:#fff}
+#lp-results button.active{background:var(--lp-aqua);border-color:var(--lp-aqua);color:#092a2b;font-weight:700}
+#lp-results h2{font:600 20px/1.45 'Segoe UI','Microsoft YaHei',sans-serif;color:#eef9fb}
+.lp-hero,.lp-between,.lp-topology,.lp-facts{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.lp-hero{justify-content:space-between;padding:12px 8px 26px;gap:26px}
+.lp-hero>div:first-child{flex:1 1 480px;max-width:760px}
+.lp-kicker,.lp-topology small{font:12px/1.6 var(--mono);color:var(--lp-muted)}
+.lp-hero h1{font:700 clamp(32px,3.5vw,54px)/1.35 'Segoe UI','Microsoft YaHei',sans-serif;letter-spacing:-1px;margin:7px 0}
+.lp-hero h1 span,.lp-kicker a,#lp-results .lp-ledger td:nth-child(5),.lp-metrics .metric:nth-child(3) .value{color:var(--lp-aqua)}
+.lp-hero p,.lp-controls p,#lp-subtitle,#lp-config p{font-size:13px;color:#b5c9d3;line-height:1.85;margin:10px 0 14px;overflow-wrap:anywhere}
+.lp-facts{gap:8px}.lp-facts strong{font:600 12px/1.5 var(--mono);padding:4px 10px;color:#bfd3df;background:#172a34;border-radius:5px}
+.lp-topology{flex:0 1 auto;padding:18px 24px;gap:24px;border-left:1px solid #375361;flex-wrap:nowrap}
+.lp-topology b{font-size:18px;color:#e0f4f7}.lp-topology p{margin:6px 0;font-size:12px}
+.lp-mesh{display:grid;grid-template-columns:repeat(8,11px);gap:5px}
+.lp-mesh i{background:#263f4b;aspect-ratio:1;border:1px solid #335667;border-radius:3px}
+.lp-mesh i:nth-child(n+25):nth-child(-n+32){background:#39b8a6;border-color:#70d7c2}
+.lp-mesh i:nth-child(27){background:#fff5c5;border-color:#fff;box-shadow:0 0 12px #fbc173}
+.lp-between{justify-content:space-between;margin-bottom:14px}
+#lp-subtitle{background:#142c37;border-left:3px solid #69cabb;padding:10px 14px;border-radius:0 6px 6px 0;font-size:12px}
+#lp-subtitle b{color:#ccf4eb;font-size:13px}
+.lp-legend{font-size:12px}.lp-legend b{color:#a8bfcd}
+#lp-key{color:#e6c691}
+#lp-flow .lp-graph-grid{grid-template-columns:minmax(0,1fr) minmax(295px,26%);gap:16px}
+#lp-flow .lp-rail{min-width:0;align-self:start;position:sticky;top:16px}
+#lp-flow .lp-inspector{max-height:440px;overflow-wrap:anywhere}
+.lp-inspector .eyebrow{letter-spacing:.2px}
+#lp-flow .lp-overlap{grid-template-columns:1fr;gap:7px;margin-top:10px}
+#lp-flow .lp-overlap>div{padding:10px 13px;border-radius:0 0 6px 6px}
+#lp-flow .lp-overlap h3{margin:0 0 4px;font-size:13px}
+#lp-flow .lp-overlap p{font-size:12px;color:#b4c9d3}
+#lp-flow .lp-canvas{max-height:min(1060px,91vh);overscroll-behavior-x:contain;scrollbar-color:#416273 #0c1c26}
+#lp-results .table-scroll{overflow:auto}
+#lp-results .data-table{font-size:13px;font-variant-numeric:tabular-nums}
+#lp-results .data-table th{font-size:12px;color:#b1c9d6}
+#lp-results .data-table td{border-color:var(--lp-line);vertical-align:middle}
+.lp-ledger{min-width:810px}.lp-ledger small{color:#92abba;display:block}
+.lp-ledger :is(td,th):nth-child(n+3):nth-child(-n+6){text-align:right;font-family:var(--mono)}
+.lp-ledger :is(td,th):last-child{padding-left:24px}
+.lp-ledger tr:hover{background:#17303b}
+#lp-config .panel{margin-top:0}
+#lp-config pre{padding:14px 18px;font:12px/1.65 var(--mono);overflow:auto;background:#09151e;color:#a9d9cf;border-radius:8px}
+.lp-memory-bar{display:flex;gap:3px;height:14px;margin:18px 0}
+.lp-memory-bar i{border-radius:3px;background:#75ddcd;flex:43.42}
+.lp-memory-bar i:nth-child(2){background:#83b9ed;flex:38.59}
+.lp-memory-bar i:nth-child(3){background:#536678;flex:9.74}
+#lp-config .data-table tr:nth-child(1) td:first-child{color:#75ddcd}
+#lp-config .data-table tr:nth-child(2) td:first-child{color:#83b9ed}
+#lp-results .lp-metrics small{display:inline;color:var(--lp-muted);font-size:12px}
+#lp-results .lp-controls summary{font-size:13px}
+@media(max-width:1100px){
+#lp-flow .lp-graph-grid{grid-template-columns:minmax(0,1fr)}
+#lp-flow .lp-rail{position:static;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#lp-flow .lp-overlap{margin:0}
+.lp-topology{padding:10px;gap:14px}.lp-mesh{grid-template-columns:repeat(8,8px);gap:4px}
+}
+@media(max-width:760px){
+#lp-results .panel{padding:14px}
+.lp-hero{padding:4px 0 18px;gap:10px}.lp-topology{border:0;padding:0;gap:20px}
+.lp-hero p{font-size:12px}.lp-topology b{font-size:15px}.lp-topology p{line-height:1.5}
+#lp-results h2{font-size:17px}
+#lp-results .lp-toolbar{gap:6px}
+#lp-results :is(button,select){padding:6px 9px}
+#lp-results .lp-metrics .metric{padding:10px}
+#lp-results .lp-metrics .value{font-size:20px}
+#lp-flow .lp-rail{display:block}#lp-flow .lp-overlap{margin-top:10px}
+#lp-flow .lp-canvas{max-height:62vh}.lp-legend{font-size:11px;gap:8px}
+.lp-legend b{margin-left:0}.lp-controls-row label:first-child{flex:1}
+}
+
+
+#lp-results #lp-mode{width:auto;max-width:100%}
+.lp-route{display:flex;align-items:center;justify-content:space-around;gap:10px;background:#10242d;margin-bottom:18px;padding:13px 18px;border-radius:9px;border:1px solid #2c4350;color:#cbe4e8;font-size:13px}
+.lp-route>span{color:#70d7c2;font-size:20px}
+.lp-route small{display:block;color:#8eaab7;font-size:11px}
+@media(max-width:760px){.lp-route{display:none}}
